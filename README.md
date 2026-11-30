@@ -15,9 +15,9 @@ ClaudeBarLimit keeps your usage and its reset time in the macOS menu bar.
 
 <br>
 
-<img src="docs/screenshot-menubar.png" width="408" alt="The macOS menu bar showing 'C: 53%' — 53% of the current 5-hour Claude session used">
+<img src="docs/menu-bar-compact.jpg" width="627" alt="The macOS menu bar showing 'C: 37%' — 37% of the current 5-hour Claude session used">
 
-<sub><code>C: 53%</code>: 53% of your current 5-hour session is used.</sub>
+<sub><code>C: 37%</code>: 37% of your current 5-hour session is used.</sub>
 
 </div>
 

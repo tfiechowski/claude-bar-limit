@@ -9,13 +9,13 @@
 One place for your account-wide Claude limit, no matter how many terminals and IDEs you have open.<br>
 ClaudeBarLimit keeps your usage and its reset time in the macOS menu bar.
 
-<a href="https://github.com/tfiechowski/claude-bar-limit/releases/latest"><img src="https://img.shields.io/badge/Download_for_macOS-D97757?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" height="44"></a>
+<a href="https://github.com/tfiechowski/claude-bar-limit/releases/latest"><img src="docs/download-badge.svg" alt="Download for macOS" height="44"></a>
 
 <sub>Free and open source · macOS 13+ · Apple Silicon & Intel · ~200 KB download</sub>
 
 <br>
 
-<img src="docs/menu-bar-compact.jpg" width="627" alt="The macOS menu bar showing 'C: 37%' — 37% of the current 5-hour Claude session used">
+<img src="docs/menu-bar-compact.png" width="627" alt="The macOS menu bar showing 'C: 37%' — 37% of the current 5-hour Claude session used">
 
 <sub><code>C: 37%</code>: 37% of your current 5-hour session is used.</sub>
 

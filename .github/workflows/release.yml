@@ -14,10 +14,12 @@ jobs:
       - run: ./scripts/test.sh
       - run: ./scripts/build.sh
       - run: ./scripts/package.sh
+      # Unversioned copy so README can link releases/latest/download/ClaudeBarLimit-macOS.zip (one-click download).
+      - run: cp dist/ClaudeBarLimit-*-macOS.zip dist/ClaudeBarLimit-macOS.zip
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/ClaudeBarLimit-*-macOS.zip dist/ClaudeBarLimit-*-macOS.zip.sha256 \
+          gh release create "$GITHUB_REF_NAME" dist/ClaudeBarLimit-*-macOS.zip dist/ClaudeBarLimit-*-macOS.zip.sha256 dist/ClaudeBarLimit-macOS.zip \
             --title "ClaudeBarLimit $GITHUB_REF_NAME" \
             --notes "Ad-hoc signed, **not notarized**: on first launch use System Settings > Privacy & Security > Open Anyway. Requires Claude Code installed and signed in. See CHANGELOG.md."

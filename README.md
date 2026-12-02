@@ -9,7 +9,7 @@
 One place for your account-wide Claude limit, no matter how many terminals and IDEs you have open.<br>
 ClaudeBarLimit keeps your usage and its reset time in the macOS menu bar.
 
-<a href="https://github.com/tfiechowski/claude-bar-limit/releases/latest"><img src="docs/download-badge.svg" alt="Download for macOS" height="44"></a>
+<a href="https://github.com/tfiechowski/claude-bar-limit/releases/latest/download/ClaudeBarLimit-macOS.zip"><img src="docs/download-badge.svg" alt="Download for macOS" height="44"></a>
 
 <sub>Free and open source · macOS 13+ · Apple Silicon & Intel · ~200 KB download</sub>
 
@@ -63,7 +63,7 @@ You need [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed
 
 ### Option 1: Download (recommended)
 
-1. Download **`ClaudeBarLimit-<version>-macOS.zip`** from the [latest release](https://github.com/tfiechowski/claude-bar-limit/releases/latest).
+1. [Download **ClaudeBarLimit-macOS.zip**](https://github.com/tfiechowski/claude-bar-limit/releases/latest/download/ClaudeBarLimit-macOS.zip) (always the latest version; older versions and checksums are on the [releases page](https://github.com/tfiechowski/claude-bar-limit/releases)).
 2. Unzip it and drag **ClaudeBarLimit.app** into **Applications**.
 3. Open it. Your usage appears in the menu bar within a few seconds.
 

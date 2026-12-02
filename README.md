@@ -136,7 +136,7 @@ Quit the app from its menu and delete it from Applications. If you installed it 
 
 ## Privacy
 
-ClaudeBarLimit has no accounts, telemetry, analytics, or backend, and it makes no network requests of its own. On each refresh it runs your locally installed Claude Code (`claude -p --no-session-persistence /usage`), and Claude Code may contact Anthropic. ClaudeBarLimit never reads your credentials, keychain, or cookies.
+ClaudeBarLimit has no accounts, telemetry, analytics, or backend, and it makes no network requests of its own. On each refresh it runs your locally installed Claude Code (`claude -p --safe-mode --no-session-persistence /usage`), and Claude Code may contact Anthropic. `--safe-mode` means your hooks, MCP servers, plugins and CLAUDE.md files aren't loaded for these checks. ClaudeBarLimit never reads your credentials, keychain, or cookies.
 
 ## License
 

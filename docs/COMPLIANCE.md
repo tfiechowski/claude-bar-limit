@@ -1,11 +1,19 @@
-# Verification and policy gates
+# How ClaudeBarLimit uses Claude Code
 
-## Verified (2026-11-14, Claude Code 2.1.325, macOS 15, Apple Silicon)
+## Verified (Claude Code 2.1.x, macOS 15, Apple Silicon)
 - `claude -p "/usage"` prints `Current session: N% used · resets <time> (<tz>)`, `Current week (all models): …` and per-model weekly lines, in ~4 s.
-- It is a **local command**: the stored transcript shows a `local_command` entry and no assistant turn, i.e. no model generation.
-- By default the CLI writes a ~5 KB transcript per invocation (the original SwiftBar script left thousands). ClaudeBarLimit passes `--no-session-persistence`, verified to produce identical output and no file; it falls back to plain `-p /usage` if the flag is rejected.
+- It is a **local command**: the stored transcript shows a `local_command` entry and no assistant turn, i.e. no model generation and no quota spent.
+- By default the CLI writes a ~5 KB transcript per invocation. ClaudeBarLimit passes `--no-session-persistence`, verified to produce identical output and no file.
+- ClaudeBarLimit also passes `--safe-mode` (verified with Claude Code 2.1.334), so the user's hooks, MCP servers, plugins and CLAUDE.md files don't load on each poll. Sign-in works as normal. A test SessionStart hook ran on every poll without the flag and didn't run with it.
+- If an older CLI rejects either flag as unknown, that flag is dropped and the command is retried, down to plain `claude -p /usage`.
 
-## NOT verified — blockers before public release
-- **Terms of service.** ClaudeBarLimit only launches the user's own `claude` binary and never touches tokens, keychain or cookies, which is the least invasive method available. But I could not confirm Anthropic's current terms explicitly permit third-party tools driving the CLI, and `/usage` output is not a documented, stable API. Review Anthropic's current Consumer/Commercial Terms and Claude Code docs before publishing.
-- Behavior with API-key / Console auth (no subscription limits) is unverified; the app reports "no usage limits" if no lines appear.
-- Not tested: clean-machine Gatekeeper first launch, Intel hardware, Homebrew install/upgrade/uninstall, real screenshot.
+## What the app does not do
+- It doesn't read tokens, the keychain, cookies or Claude Code's config files.
+- It doesn't call any Anthropic API directly. It only launches the user's own `claude` binary, without a shell.
+- It doesn't send prompts to a model.
+
+## Known limitations
+- `/usage` output isn't a documented, stable API. If the format changes, the app shows an "output changed" error instead of guessing.
+- This is an unofficial tool. Using it is subject to the user's own agreement with Anthropic; see Anthropic's [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) and the [Claude Code docs](https://docs.claude.com/en/docs/claude-code).
+- With API-key / Console auth there are no subscription limits to show, and the app says so.
+- Not yet tested: Intel hardware, Homebrew upgrade/uninstall on a clean machine.

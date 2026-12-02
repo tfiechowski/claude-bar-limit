@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 — 2026-12-02
+- Usage checks run Claude Code with `--safe-mode`, so your hooks, MCP servers, plugins and CLAUDE.md no longer load on every refresh. Older CLIs that don't know the flag still work.
+- Pinned GitHub Actions to commit SHAs; docs/COMPLIANCE.md rewritten to describe what was verified.
+
 ## 1.0.0 — 2026-11-22
 - App icon.
 

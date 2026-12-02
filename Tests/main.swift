@@ -72,6 +72,33 @@ await test("service: error classification") {
     await check(run("boom", status: 7) == .failure(.processFailed(status: 7)), "nonzero")
     await check(run(fixture("changed_format.txt")) == .failure(.unexpectedFormat), "format")
 }
+await test("service: drops flags an older CLI rejects") {
+    final class OldCLI: ProcessRunning, @unchecked Sendable {
+        let known: Set<String>
+        var calls: [[String]] = []
+        init(known: Set<String>) { self.known = known }
+        func run(executable: URL, arguments: [String], environment: [String: String],
+                 workingDirectory: URL, timeout: TimeInterval, maxOutputBytes: Int) async -> ProcessResult {
+            calls.append(arguments)
+            if let bad = arguments.first(where: { $0.hasPrefix("--") && !known.contains($0) }) {
+                return ProcessResult(status: 1, output: "error: unknown option '\(bad)'", timedOut: false, truncated: false, launchError: nil)
+            }
+            return ProcessResult(status: 0, output: "Current session: 5% used", timedOut: false, truncated: false, launchError: nil)
+        }
+    }
+    func fetch(_ cli: OldCLI) async -> Result<UsageReport, UsageError> {
+        await ClaudeUsageService(runner: cli, locate: { URL(fileURLWithPath: "/bin/claude") }, now: { now }).fetch()
+    }
+    let modern = OldCLI(known: ["--safe-mode", "--no-session-persistence"])
+    if case .success = await fetch(modern) {} else { await check(false, "modern success") }
+    await check(modern.calls == [["-p", "--safe-mode", "--no-session-persistence", "/usage"]], "modern: one call, both flags")
+    let mid = OldCLI(known: ["--no-session-persistence"])
+    if case .success = await fetch(mid) {} else { await check(false, "mid success") }
+    await check(mid.calls.last == ["-p", "--no-session-persistence", "/usage"] && mid.calls.count == 2, "mid: drops safe-mode only")
+    let ancient = OldCLI(known: [])
+    if case .success = await fetch(ancient) {} else { await check(false, "ancient success") }
+    await check(ancient.calls.last == ["-p", "/usage"] && ancient.calls.count == 3, "ancient: plain -p /usage")
+}
 await test("locator: discovery order, symlinks, custom path last") {
     let found = ClaudeLocator.find(home: "/h", pathEnv: "/x", customPath: "/custom/claude", isExecutable: { $0 == "/opt/homebrew/bin/claude" })
     await check(found?.path == "/opt/homebrew/bin/claude", "auto beats custom")

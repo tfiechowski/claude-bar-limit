@@ -224,20 +224,31 @@ struct ClaudeUsageService: UsageFetching {
         env["NO_COLOR"] = "1"
 
         // `/usage` is a local slash command: it prints limits and sends no prompt to the model.
-        // --no-session-persistence stops the CLI from writing a transcript file on every poll.
-        // Older CLIs may not know that flag, so fall back to plain `-p /usage` if it is rejected.
+        // --safe-mode stops the user's hooks, MCP servers, plugins and CLAUDE.md from loading on every poll
+        // (sign-in still works, unlike --bare). --no-session-persistence stops a transcript file being written.
+        // Older CLIs may not know these flags, so drop whichever one is rejected and retry.
         func run(_ args: [String]) async -> ProcessResult {
             await runner.run(executable: exe, arguments: args, environment: env,
                              workingDirectory: URL(fileURLWithPath: home),
                              timeout: timeout, maxOutputBytes: maxOutputBytes)
         }
-        var result = await run(["-p", "--no-session-persistence", "/usage"])
-        let lower = result.output.lowercased()
-        if (result.status ?? 0) != 0, lower.contains("no-session-persistence"),
-           lower.contains("unknown") || lower.contains("unrecognized") || lower.contains("invalid") {
-            result = await run(["-p", "/usage"])
+        var flags = Self.optionalFlags
+        var result = await run(["-p"] + flags + ["/usage"])
+        while let rejected = Self.rejectedFlag(in: result, among: flags) {
+            flags.removeAll { $0 == rejected }
+            result = await run(["-p"] + flags + ["/usage"])
         }
         return Self.interpret(result, now: now())
+    }
+
+    static let optionalFlags = ["--safe-mode", "--no-session-persistence"]
+
+    /// The flag an older CLI refused as unknown, if any.
+    static func rejectedFlag(in r: ProcessResult, among flags: [String]) -> String? {
+        guard (r.status ?? 0) != 0 else { return nil }
+        let lower = r.output.lowercased()
+        guard lower.contains("unknown") || lower.contains("unrecognized") || lower.contains("invalid") else { return nil }
+        return flags.first { lower.contains($0.dropFirst(2)) }
     }
 
     static func interpret(_ r: ProcessResult, now: Date) -> Result<UsageReport, UsageError> {

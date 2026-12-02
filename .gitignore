@@ -2,3 +2,6 @@ dist/
 .DS_Store
 *.o
 .build/
+
+# Local Claude Code settings (may contain personal details)
+.claude/settings.local.json

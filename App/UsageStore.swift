@@ -1,6 +1,22 @@
 import Foundation
 import Combine
 
+/// How close the current session is to its limit, based on percent used (independent of the used/remaining display).
+enum AlertLevel: Int, Comparable {
+    case normal = 0, warning, critical
+
+    static let warningThreshold = 80
+    static let criticalThreshold = 95
+
+    init(percentUsed: Int) {
+        if percentUsed >= Self.criticalThreshold { self = .critical }
+        else if percentUsed >= Self.warningThreshold { self = .warning }
+        else { self = .normal }
+    }
+
+    static func < (a: AlertLevel, b: AlertLevel) -> Bool { a.rawValue < b.rawValue }
+}
+
 @MainActor
 final class UsageStore: ObservableObject {
     static let allowedIntervals: [TimeInterval] = [60, 300, 600]
@@ -13,6 +29,8 @@ final class UsageStore: ObservableObject {
     @Published private(set) var consecutiveFailures = 0
 
     @Published var showRemaining: Bool { didSet { defaults.set(showRemaining, forKey: "showRemaining") } }
+    @Published var soundAlerts: Bool { didSet { defaults.set(soundAlerts, forKey: "soundAlerts") } }
+    @Published var colorAlerts: Bool { didSet { defaults.set(colorAlerts, forKey: "colorAlerts") } }
     @Published var refreshInterval: TimeInterval {
         didSet { defaults.set(refreshInterval, forKey: "refreshInterval"); if loop != nil { reschedule() } }
     }
@@ -20,13 +38,20 @@ final class UsageStore: ObservableObject {
     private let service: UsageFetching
     private let defaults: UserDefaults
     private let clock: () -> Date
+    private let playAlert: (AlertLevel) -> Void
     private var loop: Task<Void, Never>?
+    /// Highest level already announced for the current session; drops back when usage falls (e.g. after a reset).
+    private(set) var announcedLevel: AlertLevel = .normal
 
-    init(service: UsageFetching, defaults: UserDefaults = .standard, clock: @escaping () -> Date = { Date() }) {
+    init(service: UsageFetching, defaults: UserDefaults = .standard, clock: @escaping () -> Date = { Date() },
+         playAlert: @escaping (AlertLevel) -> Void = { _ in }) {
         self.service = service
         self.defaults = defaults
         self.clock = clock
+        self.playAlert = playAlert
         self.showRemaining = defaults.bool(forKey: "showRemaining")
+        self.soundAlerts = defaults.bool(forKey: "soundAlerts")
+        self.colorAlerts = defaults.bool(forKey: "colorAlerts")
         let saved = defaults.double(forKey: "refreshInterval")
         self.refreshInterval = Self.allowedIntervals.contains(saved) ? saved : 60
     }
@@ -72,6 +97,7 @@ final class UsageStore: ObservableObject {
             lastSuccess = clock()
             lastError = nil
             consecutiveFailures = 0
+            updateAlert(for: r)
         case .failure(let e):
             lastError = e
             consecutiveFailures += 1
@@ -80,6 +106,13 @@ final class UsageStore: ObservableObject {
     }
 
     func refreshNow() { Task { await refresh() } }
+
+    /// Plays a sound once when the session crosses 80% and once more at 95%.
+    private func updateAlert(for r: UsageReport) {
+        let level = AlertLevel(percentUsed: r.session.percentUsed)
+        if level > announcedLevel, soundAlerts { playAlert(level) }
+        announcedLevel = level
+    }
 
     // MARK: Derived state
 
@@ -90,6 +123,12 @@ final class UsageStore: ObservableObject {
         if now.timeIntervalSince(lastSuccess) > max(refreshInterval * 3, 180) { return true }
         if let reset = report?.session.resetDate, reset < now { return true }
         return false
+    }
+
+    /// Level used to tint the menu bar title; `.normal` when coloring is off or there is no data.
+    var titleAlertLevel: AlertLevel {
+        guard colorAlerts, let report else { return .normal }
+        return AlertLevel(percentUsed: report.session.percentUsed)
     }
 
     func percent(for metric: UsageMetric) -> Int { showRemaining ? metric.percentRemaining : metric.percentUsed }

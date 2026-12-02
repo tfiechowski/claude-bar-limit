@@ -32,6 +32,7 @@ ClaudeBarLimit puts that one number in a single place that's always visible, so 
 - 🎯 **One number for all your sessions.** Your account-wide usage sits next to the clock. It doesn't matter which terminal, IDE, or agent used it.
 - ⏱️ **Know when the limit resets.** You get a countdown plus the local time, so you know whether to wait or switch tasks.
 - 📅 **Keep an eye on the weekly cap too.** Weekly usage appears whenever Claude Code reports it.
+- 🔔 **Get warned before you run out.** Optionally play a sound and color the number yellow at 80% and red at 95% of your session.
 - 🔐 **No setup.** It uses the Claude Code login you already have: no API key, no extra sign-in, no plugins.
 - 🪶 **Small and private.** It's a native Swift app with no tracking and no server, and it isn't in your Dock.
 
@@ -48,6 +49,7 @@ Weekly (7d): 21% used
 ──────────────────────────────
 Refresh now                   ⌘R
   Show remaining in menu bar
+Alerts                            ›
 ✓ Open at login
 Refresh every               1 min ›
 ──────────────────────────────

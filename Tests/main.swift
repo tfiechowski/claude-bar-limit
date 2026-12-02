@@ -167,6 +167,25 @@ await test("store: stale when too old or reset passed; no overlap") {
     await check(slow.callCount() == 1, "overlapping refresh ignored (calls=\(await slow.callCount()))")
     await check(s2.isStale(at: now.addingTimeInterval(3600)), "old => stale")
 }
+await test("store: sound alerts at 80% and 95%, color level") {
+    func report(_ p: Int) -> UsageReport { UsageReport(session: UsageMetric(label: "session", percentUsed: p, resetText: nil, resetDate: nil), weekly: nil, extraWeekly: []) }
+    await check(AlertLevel(percentUsed: 79) == .normal && AlertLevel(percentUsed: 80) == .warning && AlertLevel(percentUsed: 95) == .critical, "thresholds")
+    let d = UserDefaults(suiteName: "claudebarlimit.tests.\(UUID())")!
+    let seq = [50, 80, 85, 96, 99, 10, 97].map { Result<UsageReport, UsageError>.success(report($0)) }
+    nonisolated(unsafe) var played: [AlertLevel] = []
+    let store = await UsageStore(service: Script(seq), defaults: d, clock: { now }, playAlert: { played.append($0) })
+    await MainActor.run { store.soundAlerts = true }
+    await check(d.bool(forKey: "soundAlerts"), "sound persisted")
+    for _ in 0..<7 { await store.refresh() }
+    await check(played == [.warning, .critical, .critical], "played once per crossing, re-armed after drop: \(played)")
+    await check(store.titleAlertLevel == .normal, "color off by default")
+    await MainActor.run { store.colorAlerts = true }
+    await check(store.titleAlertLevel == .critical && d.bool(forKey: "colorAlerts"), "color on at 97%")
+    await MainActor.run { store.soundAlerts = false }
+    let s2 = await UsageStore(service: Script([.success(report(90))]), defaults: d, clock: { now }, playAlert: { played.append($0) })
+    await s2.refresh()
+    await check(played.count == 3, "no sound when disabled")
+}
 await test("formatting") {
     await check(Formatting.countdown(to: now.addingTimeInterval(2*3600+14*60+5), from: now) == "2h 14m", "h m")
     await check(Formatting.countdown(to: now.addingTimeInterval(3*86400+4*3600), from: now) == "3d 4h", "d h")

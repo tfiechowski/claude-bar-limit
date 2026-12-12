@@ -115,7 +115,7 @@ It shows how much you've used by default. To see what's left instead, turn on <i
 <details>
 <summary><b>Usage can't be read. What now?</b></summary>
 
-Run `claude -p "/usage"` in Terminal. If that prints a `Current session: …` line but the app doesn't show your usage, [open an issue](https://github.com/tfiechowski/claude-bar-limit/issues) and include the output. Remove anything private first.
+Run `claude -p --output-format json /usage` in Terminal. If its `result` field contains a `Current session: …` line but the app doesn't show your usage, [open an issue](https://github.com/tfiechowski/claude-bar-limit/issues) and include the output. Remove anything private first.
 
 If Claude Code is installed somewhere non-standard, point the app at it:
 
@@ -138,7 +138,7 @@ Quit the app from its menu and delete it from Applications. If you installed it 
 
 ## Privacy
 
-ClaudeBarLimit has no accounts, telemetry, analytics, or backend, and it makes no network requests of its own. On each refresh it runs your locally installed Claude Code (`claude -p --safe-mode --no-session-persistence /usage`), and Claude Code may contact Anthropic. `--safe-mode` means your hooks, MCP servers, plugins and CLAUDE.md files aren't loaded for these checks. ClaudeBarLimit never reads your credentials, keychain, or cookies.
+ClaudeBarLimit has no accounts, telemetry, analytics, or backend, and it makes no network requests of its own. On each refresh it runs your locally installed Claude Code (`claude -p --output-format json --safe-mode --no-session-persistence /usage`), and Claude Code may contact Anthropic. `--safe-mode` means your hooks, MCP servers, plugins and CLAUDE.md files aren't loaded for these checks. ClaudeBarLimit never reads your credentials, keychain, or cookies.
 
 ## License
 

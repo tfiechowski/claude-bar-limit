@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 — 2026-12-12
+- Fixed "Claude Code's usage output changed" with Claude Code 2.1.340, which adds a progress segment (e.g. `43m of 5h`, `day 2 of 7`) before the reset time.
+- Usage is now read from Claude Code's JSON output (`--output-format json`) only; plain-text output is never parsed for usage. Claude Code versions without JSON output get an "update Claude Code" message.
+- When Claude Code isn't signed in with a subscription, the menu now says no limits are reported instead of "output changed".
+
 ## 1.1.0 — 2026-12-02
 - Optional sound alert when the session reaches 80% and 95% used (menu toggle).
 - Optional menu bar color: yellow at 80%, red at 95% (menu toggle).

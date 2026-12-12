@@ -11,6 +11,7 @@ enum UsageError: Error, Equatable {
     case launchFailed(String)
     case unexpectedFormat
     case noSubscriptionData
+    case cliOutdated
 
     /// Short, friendly, actionable text. Never includes raw CLI output.
     var message: String {
@@ -31,6 +32,8 @@ enum UsageError: Error, Equatable {
             return "Claude Code's usage output changed and couldn't be read. Please update ClaudeBarLimit or report an issue."
         case .noSubscriptionData:
             return "No usage limits reported. Limits are only shown when Claude Code is signed in with a Claude subscription."
+        case .cliOutdated:
+            return "This Claude Code version is too old to report usage. Update Claude Code, then try again."
         }
     }
 }
@@ -232,16 +235,41 @@ struct ClaudeUsageService: UsageFetching {
                              workingDirectory: URL(fileURLWithPath: home),
                              timeout: timeout, maxOutputBytes: maxOutputBytes)
         }
+        // --output-format json is required: the result comes back in a JSON envelope that says
+        // whether the run failed and confirms `/usage` ran as a local command.
         var flags = Self.optionalFlags
-        var result = await run(["-p"] + flags + ["/usage"])
+        var result = await run(["-p"] + Self.requiredFlags + flags + ["/usage"])
         while let rejected = Self.rejectedFlag(in: result, among: flags) {
             flags.removeAll { $0 == rejected }
-            result = await run(["-p"] + flags + ["/usage"])
+            result = await run(["-p"] + Self.requiredFlags + flags + ["/usage"])
         }
         return Self.interpret(result, now: now())
     }
 
+    static let requiredFlags = ["--output-format", "json"]
     static let optionalFlags = ["--safe-mode", "--no-session-persistence"]
+
+    /// The parts of the `--output-format json` result envelope the app uses.
+    struct Envelope: Decodable {
+        var type: String?
+        var subtype: String?
+        var is_error: Bool?
+        var result: String?
+        var local_command: String?
+    }
+
+    /// Finds the result envelope. The CLI prints it as one JSON line; warnings may surround it.
+    static func decodeEnvelope(_ output: String) -> Envelope? {
+        let decoder = JSONDecoder()
+        let candidates = [output.trimmingCharacters(in: .whitespacesAndNewlines)]
+            + output.components(separatedBy: .newlines).reversed()
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.hasPrefix("{") }
+        for c in candidates {
+            if let e = try? decoder.decode(Envelope.self, from: Data(c.utf8)), e.type == "result" { return e }
+        }
+        return nil
+    }
 
     /// The flag an older CLI refused as unknown, if any.
     static func rejectedFlag(in r: ProcessResult, among flags: [String]) -> String? {
@@ -255,25 +283,50 @@ struct ClaudeUsageService: UsageFetching {
         if let e = r.launchError { return .failure(.launchFailed(e)) }
         if r.timedOut { return .failure(.timedOut) }
 
-        // Try parsing first: the output is authoritative if it contains usage lines.
-        switch Result(catching: { try UsageParser.parse(r.output, now: now) }) {
+        // No envelope: the CLI failed before it could answer (auth, network, old version). Usage is never read from plain text.
+        guard let env = decodeEnvelope(r.output) else {
+            let lower = r.output.lowercased()
+            if lower.contains("output-format") && (lower.contains("unknown") || lower.contains("invalid") || lower.contains("unrecognized")) {
+                return .failure(.cliOutdated)
+            }
+            if let e = classifyFailure(lower) { return .failure(e) }
+            if let s = r.status, s != 0 { return .failure(.processFailed(status: s)) }
+            return .failure(.unexpectedFormat)
+        }
+
+        let text = env.result ?? ""
+        let lower = text.lowercased()
+        if env.is_error == true || (env.subtype.map { $0 != "success" } ?? false) {
+            if let e = classifyFailure(lower) { return .failure(e) }
+            return .failure(.processFailed(status: r.status ?? 1))
+        }
+        // An older CLI that doesn't know /usage would send it to the model as a prompt instead.
+        if let cmd = env.local_command, cmd != "usage" { return .failure(.unexpectedFormat) }
+
+        switch Result(catching: { try UsageParser.parse(text, now: now) }) {
         case .success(let report): return .success(report)
         case .failure(let err):
-            let lower = r.output.lowercased()
-            if lower.contains("not logged in") || lower.contains("/login") || lower.contains("please run")
-                || lower.contains("invalid api key") || lower.contains("authentication") || lower.contains("unauthorized") {
-                return .failure(.notAuthenticated)
-            }
-            if ["enotfound", "econnrefused", "econnreset", "etimedout", "network", "offline", "could not connect", "unable to connect"]
-                .contains(where: lower.contains) {
-                return .failure(.offline)
-            }
-            if let s = r.status, s != 0 { return .failure(.processFailed(status: s)) }
+            if let e = classifyFailure(lower) { return .failure(e) }
             if (err as? UsageParseError) == .noUsageData {
-                // Ran fine but printed no limits (e.g. API-key auth).
-                return .failure(lower.contains("api key") || lower.contains("api usage") || lower.contains("console") ? .noSubscriptionData : .unexpectedFormat)
+                // Ran fine but reported no limits: API-key / Console auth, or not signed in with a subscription
+                // (then /usage prints only cost statistics).
+                let noLimits = ["api key", "api usage", "console", "estimated cost", "total cost"].contains(where: lower.contains)
+                return .failure(noLimits ? .noSubscriptionData : .unexpectedFormat)
             }
             return .failure(.unexpectedFormat)
         }
+    }
+
+    /// Recognises sign-in and network failures from (lowercased) CLI text.
+    static func classifyFailure(_ lower: String) -> UsageError? {
+        if lower.contains("not logged in") || lower.contains("/login") || lower.contains("please run")
+            || lower.contains("invalid api key") || lower.contains("authentication") || lower.contains("unauthorized") {
+            return .notAuthenticated
+        }
+        if ["enotfound", "econnrefused", "econnreset", "etimedout", "network", "offline", "could not connect", "unable to connect"]
+            .contains(where: lower.contains) {
+            return .offline
+        }
+        return nil
     }
 }

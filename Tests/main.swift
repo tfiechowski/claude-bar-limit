@@ -39,6 +39,20 @@ await test("parser: ANSI + time-only reset") {
     await check(r.session.resetDate == expected, "next 2am")
     await check(r.weekly == nil, "no weekly")
 }
+await test("parser: newer output with progress segments before reset") {
+    let dec = cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 13, minute: 42))!
+    let r = try UsageParser.parse(fixture("usage_with_progress.txt"), now: dec)
+    await check(r.session.percentUsed == 11, "session 11")
+    await check(r.session.resetText == "Dec 12 at 6pm (Europe/Warsaw)", "session reset text \(String(describing: r.session.resetText))")
+    await check(r.session.resetDate == cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 18)), "session reset date")
+    await check(r.weekly?.percentUsed == 4, "weekly 4")
+    await check(r.weekly?.resetText == "Dec 18 at 11am (Europe/Warsaw)", "weekly reset text")
+    await check(r.extraWeekly.isEmpty, "no extra weekly")
+    let r2 = try UsageParser.parse("Current session: 10% used · 1h of 5h", now: now)
+    await check(r2.session.percentUsed == 10 && r2.session.resetText == nil, "progress without reset")
+    let r3 = try UsageParser.parse("Current session: 10% used · resets 2am (America/Port-au-Prince)", now: now)
+    await check(r3.session.resetText == "2am (America/Port-au-Prince)", "hyphenated tz kept")
+}
 await test("parser: missing reset, no weekly") {
     let r = try UsageParser.parse(fixture("usage_no_reset.txt"), now: now)
     await check(r.session.percentUsed == 5 && r.session.resetText == nil && r.session.resetDate == nil, "no reset")
@@ -61,16 +75,34 @@ await test("parser: clamps and errors") {
     catch { await check((error as? UsageParseError) == .unexpectedFormat, "unexpectedFormat") }
 }
 
+/// Wraps text in a `--output-format json` result envelope, like the CLI does.
+func envelope(_ text: String, isError: Bool = false, subtype: String = "success", localCommand: String? = "usage") -> String {
+    var obj: [String: Any] = ["type": "result", "subtype": subtype, "is_error": isError, "result": text]
+    if let localCommand { obj["local_command"] = localCommand }
+    return String(decoding: try! JSONSerialization.data(withJSONObject: obj), as: UTF8.self)
+}
+
 await test("service: error classification") {
     func run(_ out: String, status: Int32? = 0, timedOut: Bool = false) -> Result<UsageReport, UsageError> {
         ClaudeUsageService.interpret(ProcessResult(status: status, output: out, timedOut: timedOut, truncated: false, launchError: nil), now: now)
     }
-    if case .success = run(fixture("usage_full.txt")) {} else { await check(false, "success expected") }
-    await check(run(fixture("not_logged_in.txt"), status: 1) == .failure(.notAuthenticated), "auth")
+    if case .success(let r) = run(fixture("usage_json.json")) {
+        await check(r.session.percentUsed == 12 && r.weekly?.percentUsed == 5, "real envelope parsed")
+        await check(r.session.resetText == "Dec 12 at 6pm (Europe/Warsaw)", "reset text from envelope")
+    } else { await check(false, "success expected") }
+    if case .success = run("Warning: something\n" + envelope(fixture("usage_full.txt")) + "\n") {} else { await check(false, "envelope among other lines") }
+    // Plain text is never parsed for usage, even if it looks right.
+    await check(run(fixture("usage_full.txt")) == .failure(.unexpectedFormat), "plain text rejected")
+    await check(run(fixture("not_logged_in.txt"), status: 1) == .failure(.notAuthenticated), "auth, no envelope")
+    await check(run(envelope("Not logged in · Please run /login", isError: true), status: 1) == .failure(.notAuthenticated), "auth in envelope")
+    await check(run(envelope("boom", isError: true, subtype: "error_during_execution"), status: 1) == .failure(.processFailed(status: 1)), "envelope error")
     await check(run("", timedOut: true) == .failure(.timedOut), "timeout")
     await check(run("getaddrinfo ENOTFOUND api.anthropic.com", status: 1) == .failure(.offline), "offline")
     await check(run("boom", status: 7) == .failure(.processFailed(status: 7)), "nonzero")
-    await check(run(fixture("changed_format.txt")) == .failure(.unexpectedFormat), "format")
+    await check(run(envelope(fixture("changed_format.txt"))) == .failure(.unexpectedFormat), "format")
+    await check(run(fixture("no_subscription_json.json")) == .failure(.noSubscriptionData), "cost stats only -> no subscription")
+    await check(run(envelope(fixture("usage_full.txt"), localCommand: "other")) == .failure(.unexpectedFormat), "not the usage command")
+    await check(run("error: unknown option '--output-format'", status: 1) == .failure(.cliOutdated), "cli too old for json")
 }
 await test("service: drops flags an older CLI rejects") {
     final class OldCLI: ProcessRunning, @unchecked Sendable {
@@ -83,21 +115,24 @@ await test("service: drops flags an older CLI rejects") {
             if let bad = arguments.first(where: { $0.hasPrefix("--") && !known.contains($0) }) {
                 return ProcessResult(status: 1, output: "error: unknown option '\(bad)'", timedOut: false, truncated: false, launchError: nil)
             }
-            return ProcessResult(status: 0, output: "Current session: 5% used", timedOut: false, truncated: false, launchError: nil)
+            return ProcessResult(status: 0, output: envelope("Current session: 5% used"), timedOut: false, truncated: false, launchError: nil)
         }
     }
     func fetch(_ cli: OldCLI) async -> Result<UsageReport, UsageError> {
         await ClaudeUsageService(runner: cli, locate: { URL(fileURLWithPath: "/bin/claude") }, now: { now }).fetch()
     }
-    let modern = OldCLI(known: ["--safe-mode", "--no-session-persistence"])
+    let json = ["--output-format", "json"]
+    let modern = OldCLI(known: ["--output-format", "--safe-mode", "--no-session-persistence"])
     if case .success = await fetch(modern) {} else { await check(false, "modern success") }
-    await check(modern.calls == [["-p", "--safe-mode", "--no-session-persistence", "/usage"]], "modern: one call, both flags")
-    let mid = OldCLI(known: ["--no-session-persistence"])
+    await check(modern.calls == [["-p"] + json + ["--safe-mode", "--no-session-persistence", "/usage"]], "modern: one call, all flags")
+    let mid = OldCLI(known: ["--output-format", "--no-session-persistence"])
     if case .success = await fetch(mid) {} else { await check(false, "mid success") }
-    await check(mid.calls.last == ["-p", "--no-session-persistence", "/usage"] && mid.calls.count == 2, "mid: drops safe-mode only")
-    let ancient = OldCLI(known: [])
+    await check(mid.calls.last == ["-p"] + json + ["--no-session-persistence", "/usage"] && mid.calls.count == 2, "mid: drops safe-mode only")
+    let ancient = OldCLI(known: ["--output-format"])
     if case .success = await fetch(ancient) {} else { await check(false, "ancient success") }
-    await check(ancient.calls.last == ["-p", "/usage"] && ancient.calls.count == 3, "ancient: plain -p /usage")
+    await check(ancient.calls.last == ["-p"] + json + ["/usage"] && ancient.calls.count == 3, "ancient: json is never dropped")
+    let noJSON = OldCLI(known: [])
+    await check(await fetch(noJSON) == .failure(.cliOutdated), "no json support -> outdated")
 }
 await test("locator: discovery order, symlinks, custom path last") {
     let found = ClaudeLocator.find(home: "/h", pathEnv: "/x", customPath: "/custom/claude", isExecutable: { $0 == "/opt/homebrew/bin/claude" })

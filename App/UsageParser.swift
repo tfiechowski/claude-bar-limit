@@ -44,7 +44,7 @@ enum UsageParser {
             let kind = group(m, 1, in: line)?.lowercased() ?? ""
             let qualifier = group(m, 2, in: line)
             guard let pctText = group(m, 3, in: line), let pct = Int(pctText) else { continue }
-            let resetText = group(m, 4, in: line).map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+            let resetText = group(m, 4, in: line).flatMap(extractReset)
             let metric = UsageMetric(
                 label: qualifier.map { "\(kind) (\($0))" } ?? kind,
                 percentUsed: min(100, max(0, pct)),
@@ -72,10 +72,32 @@ enum UsageParser {
 
     // "Current session: 36% used · resets Nov 15 at 2:10am (Europe/Warsaw)"
     // "Current week (all models): 30% used · resets Nov 20 at 11am (Europe/Warsaw)"
+    // Newer CLIs add segments between "used" and "resets":
+    // "Current session: 11% used · 43m of 5h · resets Dec 12 at 6pm (Europe/Warsaw)"
+    // "Current week (all models): 4% used · day 2 of 7 · resets Dec 18 at 11am (Europe/Warsaw)"
     private static let lineRegex = try! NSRegularExpression(
-        pattern: #"^current\s+(session|week)(?:\s*\(([^)]*)\))?\s*:\s*(\d{1,3})\s*%\s*used(?:\s*[·•|\-–—]\s*resets?\s*(.*))?$"#,
+        pattern: #"^current\s+(session|week)(?:\s*\(([^)]*)\))?\s*:\s*(\d{1,3})\s*%\s*used\b(.*)$"#,
         options: [.caseInsensitive]
     )
+
+    // Splits the tail after "used" into segments. Dashes only count with spaces around them,
+    // so time zones like "America/Port-au-Prince" stay intact.
+    private static let segmentSeparator = try! NSRegularExpression(pattern: #"\s*[·•|]\s*|\s+[-–—]\s+"#)
+    private static let resetPrefix = try! NSRegularExpression(pattern: #"^resets?\b\s*"#, options: [.caseInsensitive])
+
+    /// Finds the "resets …" segment in the tail of a usage line, wherever it sits; returns the text after "resets".
+    static func extractReset(_ tail: String) -> String? {
+        let marked = segmentSeparator.stringByReplacingMatches(
+            in: tail, range: NSRange(tail.startIndex..., in: tail), withTemplate: "\u{1F}")
+        for seg in marked.components(separatedBy: "\u{1F}") {
+            let s = seg.trimmingCharacters(in: .whitespaces)
+            let range = NSRange(s.startIndex..., in: s)
+            guard let m = resetPrefix.firstMatch(in: s, range: range), let r = Range(m.range, in: s) else { continue }
+            let rest = s[r.upperBound...].trimmingCharacters(in: .whitespaces)
+            return rest.isEmpty ? nil : rest
+        }
+        return nil
+    }
 
     private static let ansiRegex = try! NSRegularExpression(pattern: #"\x{1B}\[[0-9;?]*[ -/]*[@-~]|\x{1B}\][^\x{07}]*\x{07}"#)
 
